@@ -3,20 +3,26 @@ from typing import Any
 from colorfield.fields import ColorField
 from django.contrib.gis.db.models import PointField
 from django.contrib.postgres.fields import ArrayField
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db.models import (
     CASCADE,
     BooleanField,
     CharField,
+    DateTimeField,
     ForeignKey,
     ImageField,
     Manager,
     ManyToManyField,
     Model,
+    PositiveIntegerField,
     PositiveSmallIntegerField,
+    TextField,
     UniqueConstraint,
 )
 from django.db.models.manager import Manager
+from django.db.transaction import atomic
 from django_countries.fields import CountryField
+from django_stubs_ext.db.models import TypedModelMeta
 from phonenumber_field.modelfields import PhoneNumberField
 
 SIZE_SYSTEM_CHOICES = [
@@ -69,7 +75,7 @@ class Color(Model):
     def __str__(self) -> str:
         return self.name.capitalize()
 
-    class Meta:
+    class Meta(TypedModelMeta):
         ordering = "id",
 
 
@@ -82,6 +88,19 @@ class Shop(Model):
     opening_hours = CharField(max_length=128)
     location = PointField(geography=True, srid=4326)
     owner = ForeignKey(to="accounts.Account", on_delete=CASCADE)
+    rating_sum = PositiveIntegerField(default=0)
+    rating_count = PositiveIntegerField(default=0)
+
+    ratings: Manager["ShopRating"]
+    comments: Manager["ShopComment"]
+
+    @property
+    def rating(self) -> int:
+        count: int = self.rating_count
+        if count == 0:
+            return 0
+
+        return (self.rating_sum * 2 + count) // (2 * count)
 
 
 class Product(Model):
@@ -116,7 +135,7 @@ class ProductImage(Model):
     image = ImageField(upload_to="products/")
     position = PositiveSmallIntegerField(default=0)
 
-    class Meta:
+    class Meta(TypedModelMeta):
         constraints = [
             UniqueConstraint(
                 fields=["product", "position"],
@@ -124,3 +143,86 @@ class ProductImage(Model):
             )
         ]
         ordering = "product", "-position"
+
+
+class ShopRating(Model):
+    shop = ForeignKey(to=Shop, on_delete=CASCADE, related_name="ratings")
+    shop_id: int
+    author = ForeignKey(
+        to="accounts.Account",
+        on_delete=CASCADE,
+        related_name="shop_ratings"
+    )
+    rating = PositiveSmallIntegerField(validators=[
+        MinValueValidator(limit_value=1),
+        MaxValueValidator(limit_value=10)
+    ])
+    created_at = DateTimeField(auto_now_add=True)
+    updated_at = DateTimeField(auto_now=True)
+
+    def add_to_shop(self) -> None:
+        shop: Shop = Shop.objects.select_for_update().get(pk=self.shop_id)
+
+        shop.rating_sum += self.rating
+        shop.rating_count += 1
+
+        shop.save(
+            update_fields=["rating_sum", "rating_count"],
+        )
+
+    def update_shop_rating(self, old_rating: int) -> None:
+        shop: Shop = Shop.objects.select_for_update().get(pk=self.shop_id)
+
+        shop.rating_sum += self.rating - old_rating
+
+        shop.save(update_fields=["rating_sum"])
+
+    def remove_from_shop(self) -> None:
+        shop: Shop = Shop.objects.select_for_update().get(pk=self.shop_id)
+
+        shop.rating_sum -= self.rating
+        shop.rating_count -= 1
+
+        shop.save(
+            update_fields=["rating_sum", "rating_count"],
+        )
+
+    @atomic
+    def save(self, *args, **kwargs) -> None:
+        if self.pk is None:
+            super().save(*args, **kwargs)
+
+            self.add_to_shop()
+        else:
+            old_rating = ShopRating.objects.get(pk=self.pk).rating
+
+            super().save(*args, **kwargs)
+
+            self.update_shop_rating(old_rating=old_rating)
+
+    @atomic
+    def delete(self, *args, **kwargs) -> tuple[int, dict[str, int]]:
+        self.remove_from_shop()
+
+        return super().delete(*args, **kwargs)
+
+    class Meta(TypedModelMeta):
+        constraints = [
+            UniqueConstraint(
+                fields=["shop", "author"],
+                name="unique_shop_rating_per_user"
+            ),
+        ]
+
+
+class ShopComment(Model):
+    shop = ForeignKey(to=Shop, on_delete=CASCADE, related_name="comments")
+    author = ForeignKey(
+        to="accounts.Account",
+        on_delete=CASCADE,
+        related_name="shop_comments"
+    )
+    text = TextField()
+    created_at = DateTimeField(auto_now_add=True)
+    updated_at = DateTimeField(auto_now=True)
+    updated_at = DateTimeField(auto_now=True)

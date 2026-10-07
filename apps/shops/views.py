@@ -1,12 +1,12 @@
-from django.db.models import QuerySet
+from django.db.models import OuterRef, QuerySet, Subquery
 from django.db.transaction import atomic
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import (
+    CreateAPIView,
     ListAPIView,
     ListCreateAPIView,
-    RetrieveUpdateAPIView,
     RetrieveUpdateDestroyAPIView,
 )
 from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
@@ -15,13 +15,21 @@ from rest_framework.response import Response
 from rest_framework.status import HTTP_200_OK
 
 from .filters import ProductFilter, ShopFilter
-from .models import Color, Product, ProductImage, Shop
-from .permissions import IsProductImageOwner, IsProductOwner, IsShopOwner
+from .models import Color, Product, ProductImage, Shop, ShopComment, ShopRating
+from .permissions import (
+    IsProductImageOwner,
+    IsProductOwner,
+    IsShopOwner,
+    IsShopRatingAuthor,
+)
 from .serializers import (
     ColorSerializer,
     ProductImageOrderSerializer,
     ProductImageSerializer,
     ProductSerializer,
+    ShopCommentSerializer,
+    ShopRatingRetrieveSerializer,
+    ShopRatingSerializer,
     ShopSerializer,
 )
 
@@ -45,21 +53,16 @@ class ShopListCreateView(ListCreateAPIView):
         return [AllowAny()]
 
 
-class ShopDetailView(RetrieveUpdateAPIView):
-    http_method_names = ["get", "patch"]
+class ShopDetailView(RetrieveUpdateDestroyAPIView):
+    http_method_names = ["get", "patch", "delete"]
+    queryset = Shop.objects.all()
     serializer_class = ShopSerializer
 
     def get_permissions(self) -> list[BasePermission]:
-        if self.request.method == "PATCH":
-            return [IsAuthenticated()]
+        if self.request.method in ["PATCH", "DELETE"]:
+            return [IsAuthenticated(), IsShopOwner()]
 
         return [AllowAny()]
-
-    def get_queryset(self) -> QuerySet[Shop]:  # type:ignore
-        if self.request.method == "PATCH":
-            return Shop.objects.filter(owner=self.request.user)
-
-        return Shop.objects.all()
 
 
 class ShopMyView(ListAPIView):
@@ -84,37 +87,40 @@ class ShopProductListCreateView(ListCreateAPIView):
         return [AllowAny()]
 
     def get_queryset(self) -> QuerySet[Product]:  # type: ignore
+        queryset: QuerySet[Product]
+
         if getattr(self, "swagger_fake_view", False):
-            return Product.objects.all()
+            queryset = Product.objects.all()
+        else:
+            queryset = Product.objects.filter(shop=self.kwargs["pk"])
 
-        return Product.objects.filter(shop=self.kwargs["pk"])
+        return queryset.select_related("shop").prefetch_related("colors", "images")
 
-    def perform_create(self, serializer) -> None:
+    def perform_create(self, serializer: ProductSerializer) -> None:
         shop: Shop = get_object_or_404(klass=Shop, pk=self.kwargs["pk"])
         serializer.save(shop=shop)
 
 
 class ProductListView(ListAPIView):
-    queryset = Product.objects.all()
+    queryset = Product.objects\
+        .select_related("shop")\
+        .prefetch_related("colors", "images")
     serializer_class = ProductSerializer
     filterset_class = ProductFilter
 
 
-class ProductRetrieveDetailView(RetrieveUpdateAPIView):
-    http_method_names = ["get", "patch"]
+class ProductDetailView(RetrieveUpdateDestroyAPIView):
+    http_method_names = ["get", "patch", "delete"]
+    queryset = Product.objects\
+        .select_related("shop")\
+        .prefetch_related("colors", "images")
     serializer_class = ProductSerializer
 
     def get_permissions(self) -> list[BasePermission]:
-        if self.request.method == "PATCH":
-            return [IsAuthenticated()]
+        if self.request.method in ["PATCH", "DELETE"]:
+            return [IsAuthenticated(), IsProductOwner()]
 
         return [AllowAny()]
-
-    def get_queryset(self) -> QuerySet[Product]:  # type:ignore
-        if self.request.method == "PATCH":
-            return Product.objects.filter(shop__owner=self.request.user)
-
-        return Product.objects.all()
 
 
 class ProductProductImageListCreateOrderView(ListCreateAPIView):
@@ -128,6 +134,9 @@ class ProductProductImageListCreateOrderView(ListCreateAPIView):
         return [AllowAny()]
 
     def get_queryset(self) -> QuerySet[ProductImage]:  # type:ignore
+        if getattr(self, "swagger_fake_view", False):
+            return ProductImage.objects.all()
+
         return ProductImage.objects.filter(product=self.kwargs["pk"])
 
     @extend_schema(request=ProductImageOrderSerializer, responses=ProductImageSerializer(many=True))
@@ -179,7 +188,7 @@ class ProductProductImageListCreateOrderView(ListCreateAPIView):
             status=HTTP_200_OK
         )
 
-    def perform_create(self, serializer):
+    def perform_create(self, serializer: ProductImageSerializer):
         product: Product = get_object_or_404(
             klass=Product,
             pk=self.kwargs["pk"],
@@ -205,3 +214,64 @@ class ProductImageDetailView(RetrieveUpdateDestroyAPIView):
             return [IsAuthenticated(), IsProductImageOwner()]
 
         return [AllowAny()]
+
+
+class ShopRatingRetrieveCreateView(CreateAPIView):
+    http_method_names = ["get", "post"]
+    queryset = ShopRating.objects.all()
+    serializer_class = ShopRatingSerializer
+
+    def get_permissions(self) -> list[BasePermission]:
+        if self.request.method == "POST":
+            return [IsAuthenticated()]
+
+        return [AllowAny()]
+
+    @extend_schema(responses=ShopRatingRetrieveSerializer)
+    def get(self, request: Request, *args, **kwargs) -> Response:
+        shop: Shop = get_object_or_404(klass=Shop, pk=kwargs["pk"])
+
+        return Response(data={"rating": shop.rating}, status=HTTP_200_OK)
+
+    def perform_create(self, serializer: ShopRatingSerializer):
+        serializer.save(
+            shop=self.kwargs["pk"],
+        )
+
+
+class ShopRatingDetailView(RetrieveUpdateDestroyAPIView):
+    http_method_names = ["get", "patch", "delete"]
+    queryset = ShopRating.objects.all()
+    serializer_class = ShopRatingSerializer
+
+    def get_permissions(self) -> list[BasePermission]:
+        if self.request.method in ["PATCH", "DELETE"]:
+            return [IsAuthenticated(), IsShopRatingAuthor()]
+
+        return [AllowAny()]
+
+
+class ShopCommentListCreateView(ListCreateAPIView):
+    serializer_class = ShopCommentSerializer
+
+    def get_permissions(self) -> list[BasePermission]:
+        if self.request.method == "POST":
+            return [IsAuthenticated()]
+
+        return [AllowAny()]
+
+    def get_queryset(self) -> QuerySet[ShopComment]:  # type:ignore
+        if getattr(self, "swagger_fake_view", False):
+            return ShopComment.objects.all()
+
+        rating_subquery = ShopRating.objects.filter(
+            shop=OuterRef("shop"),
+            author=OuterRef("author"),
+        ).values("rating")[:1]
+
+        return (
+            ShopComment.objects
+            .filter(shop_id=self.kwargs["pk"])
+            .annotate(comment_rating=Subquery(rating_subquery))
+            .select_related("author")
+        )

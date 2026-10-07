@@ -9,6 +9,7 @@ django-ipware
 django-phonenumber-field[phonenumbers]
 django-redis
 django-rest-framework
+django-stubs-ext
 djangorestframework-simplejwt
 drf-spectacular
 drf-standardized-errors

@@ -8,7 +8,7 @@ from rest_framework.serializers import (
     SerializerMethodField,
 )
 
-from .models import Color, Product, ProductImage, Shop
+from .models import Color, Product, ProductImage, Shop, ShopComment, ShopRating
 
 
 class ColorSerializer(ModelSerializer):
@@ -30,7 +30,7 @@ class ShopSerializer(ModelSerializer):
         model = Shop
         fields = "id", "name", "description", \
             "address", "phone_number", "contact_information", \
-            "opening_hours", "location", "owner"
+            "opening_hours", "location", "owner", "rating"
         read_only_fields = "id", "owner"
 
     def perform_create(self, serializer):
@@ -81,3 +81,34 @@ class ProductImageOrderSerializer(Serializer):
             )
 
         return value
+
+
+class ShopRatingSerializer(ModelSerializer):
+    class Meta:
+        model = ShopRating
+        fields = "id", "author", "rating", "created_at", "updated_at"
+        read_only_fields = "id", "author", "created_at", "updated_at"
+
+    def perform_create(self, serializer):
+        serializer.save(author=self.context["request"].user)
+
+
+class ShopRatingRetrieveSerializer(Serializer):
+    rating = IntegerField(read_only=True, min_value=0, max_value=10)
+
+
+class ShopCommentSerializer(ModelSerializer):
+    rating = IntegerField(
+        min_value=0,
+        max_value=10,
+        source="comment_rating",
+        read_only=True,
+        allow_null=True,
+    )
+
+    class Meta:
+        model = ShopComment
+        fields = "id", "author", "text", "rating", "created_at", "updated_at"
+
+    def perform_create(self, serializer):
+        serializer.save(author=self.context["request"].user)

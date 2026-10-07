@@ -1,14 +1,17 @@
 from django.urls import include, path
 
 from .views import (
+    ProductDetailView,
     ProductImageDetailView,
     ProductListView,
     ProductProductImageListCreateOrderView,
-    ProductRetrieveDetailView,
+    ShopCommentListCreateView,
     ShopDetailView,
     ShopListCreateView,
     ShopMyView,
     ShopProductListCreateView,
+    ShopRatingDetailView,
+    ShopRatingRetrieveCreateView,
 )
 
 urlpatterns = [
@@ -17,13 +20,18 @@ urlpatterns = [
     path("products/", include([
         path('', ProductListView.as_view()),
         path("<int:pk>/", include([
-            path('', ProductRetrieveDetailView.as_view()),
+            path('', ProductDetailView.as_view()),
             path("images/", ProductProductImageListCreateOrderView.as_view())
         ])),
         path("images/<int:pk>/", ProductImageDetailView.as_view())
     ])),
     path("<int:pk>/", include([
         path('', ShopDetailView.as_view()),
-        path("products/", ShopProductListCreateView.as_view())
+        path("products/", ShopProductListCreateView.as_view()),
+        path("ratings/", include([
+            path('', ShopRatingRetrieveCreateView.as_view()),
+            path("<int:pk>/", ShopRatingDetailView.as_view())
+        ])),
+        path("comments/", ShopCommentListCreateView.as_view())
     ]))
 ]
