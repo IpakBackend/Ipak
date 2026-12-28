@@ -1,7 +1,10 @@
+from math import isfinite
+
 from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
 from django.db.models import QuerySet
 from django_filters.rest_framework import CharFilter, FilterSet
+from rest_framework.exceptions import ValidationError
 
 from .models import Product, Shop
 
@@ -19,8 +22,19 @@ class ProximityFilterSet(FilterSet):
     ) -> QuerySet:
         try:
             latitude, longitude, radius = map(float, value.split(","))
-        except ValueError:
-            return queryset
+        except ValueError as exc:
+            raise ValidationError(
+                {"proximity": ["Use latitude,longitude,radius."]}
+            ) from exc
+
+        if (
+            not all(map(isfinite, (latitude, longitude, radius)))
+            or not -90 <= latitude <= 90
+            or not -180 <= longitude <= 180
+            or radius <= 0
+        ):
+            raise ValidationError(
+                {"proximity": ["Invalid coordinates or radius."]})
 
         point = Point(
             x=longitude,

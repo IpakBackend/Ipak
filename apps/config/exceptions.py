@@ -13,9 +13,8 @@ def custom_exception_handler(exc, context) -> Response | None:
 
     if isinstance(exc, ValidationError):
         data = response.data
-        print(data)
         if isinstance(data, dict):
-            for field, messages in response.data.items():
+            for field, messages in response.data.items():  # type:ignore
                 if not isinstance(messages, list):
                     messages = [messages]
 
@@ -41,8 +40,8 @@ def custom_exception_handler(exc, context) -> Response | None:
             code = code.get("detail")
 
         errors.append({
-            "code": code,
-            "detail": response.data.get("detail"),
+            "code": code,  # type:ignore
+            "detail": response.data.get("detail"),  # type:ignore
             "attr": None,
         })
 

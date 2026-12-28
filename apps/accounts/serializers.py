@@ -1,9 +1,9 @@
-from datetime import datetime
-
 from django.contrib.auth import authenticate
-from django.db import transaction
-from django.utils import timezone
-from rest_framework.fields import empty
+from django.contrib.auth.password_validation import (
+    validate_password as django_validate_password,
+)
+from django.core.exceptions import ValidationError as DjangoValidationError
+from rest_framework.exceptions import ValidationError
 from rest_framework.request import Request
 from rest_framework.serializers import (
     CharField,
@@ -18,7 +18,17 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import Account
 from .services import AuthService
+from .services.captcha import verify_turnstile
 from .validators import AccountUniqueValidator
+
+
+def validate_new_password(value: str) -> str:
+    try:
+        django_validate_password(password=value)
+    except DjangoValidationError as exception:
+        raise ValidationError(detail=list(exception.messages))
+
+    return value
 
 
 class SessionSerializer(Serializer):
@@ -36,12 +46,15 @@ class TokensSerializer(Serializer):
 
 
 class AccountSerializer(ModelSerializer):
+    captcha_token = CharField(write_only=True, trim_whitespace=True)
+
     class Meta:
         model = Account
-        fields = "username", "email", "password"
+        fields = "username", "email", "password", "captcha_token"
         extra_kwargs = {
             "username": {"write_only": True},
-            "password": {"write_only": True}
+            "password": {"write_only": True},
+            "captcha_token": {"write_only": True}
         }
 
     def create(self, validated_data: dict) -> Account:
@@ -53,6 +66,14 @@ class AccountSerializer(ModelSerializer):
         account.save()
 
         return account
+
+    def validate_password(self, value: str) -> str:
+        return validate_new_password(value=value)
+
+    def validate_captcha_token(self, value: str) -> str:
+        verify_turnstile(token=value, expected_action="signup")
+
+        return value
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -69,6 +90,13 @@ class AccountSerializer(ModelSerializer):
                     break
 
 
+class AccountMeSerializer(ModelSerializer):
+    class Meta:
+        model = Account
+        fields = "id", "username", "email", "created_at"
+        read_only_fields = fields
+
+
 class AccountVerifyEmailSerializer(Serializer):
     token = CharField(
         allow_blank=False,
@@ -83,6 +111,7 @@ class AccountLoginSerializer(Serializer):
     username = CharField(write_only=True)
     password = CharField(write_only=True)
     tokens = TokensSerializer(read_only=True)
+    captcha_token = CharField(write_only=True, trim_whitespace=True)
 
     def validate(self, attrs: dict[str, str | Account]) -> dict[str, str | Account]:
         request: Request = self.context["request"]
@@ -100,6 +129,11 @@ class AccountLoginSerializer(Serializer):
 
         return attrs
 
+    def validate_captcha_token(self, value: str) -> str:
+        verify_turnstile(token=value, expected_action="login")
+
+        return value
+
 
 class AccountLogoutSerializer(Serializer):
     refresh_token = CharField()
@@ -110,8 +144,8 @@ class AccountTokenRefreshSerializer(TokenRefreshSerializer):
         data: dict[str, str] = super().validate(attrs)
 
         refresh: RefreshToken = self.token_class(attrs["refresh"])
-        sid: str | None = refresh["sid"]
-        if not sid or not AuthService.is_valid(sid=sid):
+        sid = refresh.payload.get("sid")
+        if not isinstance(sid, str) or not sid or not AuthService.is_valid(sid=sid):
             raise AuthenticationFailed("Session not found or expired.")
 
         return data
@@ -122,6 +156,9 @@ class AccountChangePasswordSerializer(Serializer):
     new_password = CharField(write_only=True)
     refresh_token = CharField(write_only=True)
     tokens = TokensSerializer(read_only=True)
+
+    def validate_new_password(self, value: str) -> str:
+        return validate_new_password(value=value)
 
 
 class AccountForgotPasswordSerializer(Serializer):
@@ -138,3 +175,6 @@ class AccountResetPasswordSerializer(Serializer):
     token = CharField(write_only=True)
     password = CharField(write_only=True)
     tokens = TokensSerializer(read_only=True)
+
+    def validate_password(self, value: str) -> str:
+        return validate_new_password(value=value)

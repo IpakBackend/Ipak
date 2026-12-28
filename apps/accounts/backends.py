@@ -61,26 +61,3 @@ class AccountJWTAuthenticationBackend(JWTAuthentication):
             raise AuthenticationFailed("Session revoked")
 
         return account, validated_token
-
-
-"""
-{
-    "tokens": {
-        "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc3NzM3ODE4NSwiaWF0IjoxNzc2NTE0MTg1LCJqdGkiOiJiZWMyNGZmZjUyMTQ0ZDkwYTg5YjZlMzQwZDE1NWQ1YSIsInVzZXJfaWQiOiIxIiwic2lkIjoiZGRjMzY5NmRlYjE2NDYxMTllN2JkZDI5OWY4MTZkNWEifQ.xjbEe_fD4hcclIN_zcs2uhMmij4ImOG5txbPl2RxC6w",
-        "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzc2NTE3Nzg1LCJpYXQiOjE3NzY1MTQxODUsImp0aSI6IjhmOTYyMWVmOTUwMDQ2OGY4YjNiNDI1NjNjYmM4OWVmIiwidXNlcl9pZCI6IjEiLCJzaWQiOiJkZGMzNjk2ZGViMTY0NjExOWU3YmRkMjk5ZjgxNmQ1YSJ9.aFcHQd7GUTrkNYt8Q7weoFD2Z5PCgeutYuf77zaifvY"
-    },
-    "session": {
-        "sid": "ddc3696deb1646119e7bdd299f816d5a"
-    }
-}
-
-{
-  "tokens": {
-    "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc3NzM4MDM2MSwiaWF0IjoxNzc2NTE2MzYxLCJqdGkiOiI4MDJiMTVmNTkwNWM0MWNkYmEwZjJjN2ZkMjVhNzcwYyIsInVzZXJfaWQiOiIxIiwic2lkIjoiZjNmNDczOTUzZmIzNGRiYjhlZjk4MzNlZDExM2IyNTcifQ.62bPRszPhm5SK4HPvxcGsZf9cJ3Gj5boG2J-FKID8oU",
-    "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzc2NTE5OTYxLCJpYXQiOjE3NzY1MTYzNjEsImp0aSI6IjA2YTU4MjdjODdkNDRjNzM5NWY0ZTQyMTM5NjhhYjVmIiwidXNlcl9pZCI6IjEiLCJzaWQiOiJmM2Y0NzM5NTNmYjM0ZGJiOGVmOTgzM2VkMTEzYjI1NyJ9.En8s6Dt18_HkhmgEX8YRJeNYxBLjOhiEjwoFEnu6j8U"
-  },
-  "session": {
-    "sid": "f3f473953fb34dbb8ef9833ed113b257"
-  }
-}
-"""

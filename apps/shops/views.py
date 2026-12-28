@@ -36,6 +36,17 @@ from .serializers import (
 # Create your views here.
 
 
+def compact_product_image_positions(product_id: int) -> None:
+    images = ProductImage.objects.filter(product_id=product_id).order_by(
+        "position", "pk"
+    )
+
+    for position, image in enumerate(images):
+        if image.position != position:
+            image.position = position
+            image.save(update_fields=["position"])
+
+
 class ColorListView(ListAPIView):
     queryset = Color.objects.all()
     serializer_class = ColorSerializer
@@ -98,6 +109,7 @@ class ShopProductListCreateView(ListCreateAPIView):
 
     def perform_create(self, serializer: ProductSerializer) -> None:
         shop: Shop = get_object_or_404(klass=Shop, pk=self.kwargs["pk"])
+        self.check_object_permissions(request=self.request, obj=shop)
         serializer.save(shop=shop)
 
 
@@ -141,32 +153,32 @@ class ProductProductImageListCreateOrderView(ListCreateAPIView):
 
     @extend_schema(request=ProductImageOrderSerializer, responses=ProductImageSerializer(many=True))
     def put(self, request: Request, *args, **kwargs) -> Response:
-        product: Product = get_object_or_404(
-            klass=Product,
-            pk=self.kwargs["pk"],
-        )
-
-        serializer = ProductImageOrderSerializer(
-            data=request.data,
-            context={"product": product}
-        )
-        serializer.is_valid(raise_exception=True)
-
-        image_ids: list[int] = \
-            serializer.validated_data["images"]  # type:ignore
-
-        queryset = self.get_queryset()
-
-        images: list[ProductImage] = list(queryset)
-
-        images_by_id: dict[int, ProductImage] = {
-            image.pk: image for image in images
-        }
-
-        size: int = len(images)
         with atomic():
+            product: Product = get_object_or_404(
+                Product.objects.select_for_update(),
+                pk=self.kwargs["pk"],
+            )
+            self.check_object_permissions(request=self.request, obj=product)
+
+            serializer = ProductImageOrderSerializer(
+                data=request.data,
+                context={"product": product}
+            )
+            serializer.is_valid(raise_exception=True)
+
+            image_ids: list[int] = \
+                serializer.validated_data["images"]  # type:ignore
+
+            images: list[ProductImage] = list(
+                self.get_queryset().select_for_update().order_by("position", "pk")
+            )
+            images_by_id: dict[int, ProductImage] = {
+                image.pk: image for image in images
+            }
+
+            offset = max((image.position for image in images), default=-1) + 1
             for image in images:
-                image.position += size
+                image.position += offset
 
             ProductImage.objects.bulk_update(
                 objs=images,
@@ -181,27 +193,29 @@ class ProductProductImageListCreateOrderView(ListCreateAPIView):
                 fields=["position"],
             )
 
-        return Response(data=ProductImageSerializer(
-            instance=queryset,
-            many=True,
-        ).data,
-            status=HTTP_200_OK
-        )
+            ordered_images: QuerySet[ProductImage] = self.get_queryset().order_by(
+                "position", "pk"
+            )
+            data = ProductImageSerializer(instance=ordered_images, many=True).data
+
+        return Response(data=data, status=HTTP_200_OK)
 
     def perform_create(self, serializer: ProductImageSerializer):
-        product: Product = get_object_or_404(
-            klass=Product,
-            pk=self.kwargs["pk"],
-        )
-
-        if product.images.count() >= 3:
-            raise ValidationError(
-                "A product can have a maximum of 3 images."
+        with atomic():
+            product: Product = get_object_or_404(
+                Product.objects.select_for_update(),
+                pk=self.kwargs["pk"],
             )
+            self.check_object_permissions(request=self.request, obj=product)
 
-        position: int = product.images.count()
+            compact_product_image_positions(product_id=product.pk)
+            position: int = product.images.count()
+            if position >= 3:
+                raise ValidationError(
+                    "A product can have a maximum of 3 images."
+                )
 
-        serializer.save(product=product, position=position)
+            serializer.save(product=product, position=position)
 
 
 class ProductImageDetailView(RetrieveUpdateDestroyAPIView):
@@ -214,6 +228,20 @@ class ProductImageDetailView(RetrieveUpdateDestroyAPIView):
             return [IsAuthenticated(), IsProductImageOwner()]
 
         return [AllowAny()]
+
+    def perform_destroy(self, instance: ProductImage) -> None:
+        with atomic():
+            product: Product = get_object_or_404(
+                Product.objects.select_for_update(),
+                pk=instance.product_id,
+            )
+            locked_image = ProductImage.objects.select_for_update().filter(
+                pk=instance.pk,
+                product=product,
+            ).first()
+            if locked_image is not None:
+                locked_image.delete()
+                compact_product_image_positions(product_id=product.pk)
 
 
 class ShopRatingRetrieveCreateView(CreateAPIView):
@@ -234,21 +262,35 @@ class ShopRatingRetrieveCreateView(CreateAPIView):
         return Response(data={"rating": shop.rating}, status=HTTP_200_OK)
 
     def perform_create(self, serializer: ShopRatingSerializer):
-        serializer.save(
-            shop=self.kwargs["pk"],
-        )
+        with atomic():
+            shop: Shop = get_object_or_404(klass=Shop.objects.select_for_update(), pk=self.kwargs["pk"])
+
+            already_rated = ShopRating.objects.filter(
+                shop=shop,
+                author=self.request.user
+            ).exists()
+
+            if already_rated:
+                raise ValidationError({
+                    "rating": ["You have already rated this shop."]
+                })
+
+            serializer.save(shop=shop)
 
 
 class ShopRatingDetailView(RetrieveUpdateDestroyAPIView):
     http_method_names = ["get", "patch", "delete"]
-    queryset = ShopRating.objects.all()
     serializer_class = ShopRatingSerializer
+    lookup_url_kwarg = "rating_pk"
 
     def get_permissions(self) -> list[BasePermission]:
         if self.request.method in ["PATCH", "DELETE"]:
             return [IsAuthenticated(), IsShopRatingAuthor()]
 
         return [AllowAny()]
+
+    def get_queryset(self) -> QuerySet[ShopRating]:  # type:ignore
+        return ShopRating.objects.filter(shop_id=self.kwargs["pk"])
 
 
 class ShopCommentListCreateView(ListCreateAPIView):
@@ -275,3 +317,7 @@ class ShopCommentListCreateView(ListCreateAPIView):
             .annotate(comment_rating=Subquery(rating_subquery))
             .select_related("author")
         )
+
+    def perform_create(self, serializer: ShopCommentSerializer):
+        shop: Shop = get_object_or_404(klass=Shop, pk=self.kwargs["pk"])
+        serializer.save(shop=shop)

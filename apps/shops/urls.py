@@ -30,7 +30,7 @@ urlpatterns = [
         path("products/", ShopProductListCreateView.as_view()),
         path("ratings/", include([
             path('', ShopRatingRetrieveCreateView.as_view()),
-            path("<int:pk>/", ShopRatingDetailView.as_view())
+            path("<int:rating_pk>/", ShopRatingDetailView.as_view())
         ])),
         path("comments/", ShopCommentListCreateView.as_view())
     ]))

@@ -72,6 +72,8 @@ class Color(Model):
     #     validators=[hexadecimal_validator]
     # )
 
+    objects = ColorManager()
+
     def __str__(self) -> str:
         return self.name.capitalize()
 
@@ -142,7 +144,7 @@ class ProductImage(Model):
                 name="unique_product_image_position"
             )
         ]
-        ordering = "product", "-position"
+        ordering = "product", "position"
 
 
 class ShopRating(Model):
@@ -177,16 +179,6 @@ class ShopRating(Model):
 
         shop.save(update_fields=["rating_sum"])
 
-    def remove_from_shop(self) -> None:
-        shop: Shop = Shop.objects.select_for_update().get(pk=self.shop_id)
-
-        shop.rating_sum -= self.rating
-        shop.rating_count -= 1
-
-        shop.save(
-            update_fields=["rating_sum", "rating_count"],
-        )
-
     @atomic
     def save(self, *args, **kwargs) -> None:
         if self.pk is None:
@@ -194,17 +186,11 @@ class ShopRating(Model):
 
             self.add_to_shop()
         else:
-            old_rating = ShopRating.objects.get(pk=self.pk).rating
+            old_rating = ShopRating.objects.select_for_update().get(pk=self.pk).rating
 
             super().save(*args, **kwargs)
 
             self.update_shop_rating(old_rating=old_rating)
-
-    @atomic
-    def delete(self, *args, **kwargs) -> tuple[int, dict[str, int]]:
-        self.remove_from_shop()
-
-        return super().delete(*args, **kwargs)
 
     class Meta(TypedModelMeta):
         constraints = [
@@ -224,5 +210,4 @@ class ShopComment(Model):
     )
     text = TextField()
     created_at = DateTimeField(auto_now_add=True)
-    updated_at = DateTimeField(auto_now=True)
     updated_at = DateTimeField(auto_now=True)

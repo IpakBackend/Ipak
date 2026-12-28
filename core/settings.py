@@ -15,7 +15,7 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
-from decouple import config
+from decouple import Csv, config
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -26,12 +26,23 @@ sys.path.append(os.path.join(BASE_DIR, "apps"))
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = config(option="SECRET_KEY", default='', cast=str)
+SECRET_KEY = config(option="SECRET_KEY", cast=str)
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = config(option="DEBUG", default=True, cast=bool)
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = ['*'] if DEBUG else config(
+    option="ALLOWED_HOSTS",
+    default='',
+    cast=Csv()
+)
+
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SECURE_SSL_REDIRECT = not DEBUG
+SECURE_HSTS_SECONDS = 0 if DEBUG else 3600
+
+TURNSTILE_SECRET_KEY = config("TURNSTILE_SECRET_KEY")
 
 # Application definition
 
@@ -100,35 +111,23 @@ WSGI_APPLICATION = 'core.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
-DB: bool = config(option="DB", default=False, cast=bool)
-
-if DB:
-    DATABASES = {
-        "default": {
-            "ENGINE": config(
-                option="DB_ENGINE", default="django.db.backends.sqlite3", cast=str
-            ),
-            "NAME": config(option="DB_NAME", default="db.sqlite3", cast=str),
-            "USER": config(option="DB_USER", default="postgres", cast=str),
-            "PASSWORD": config(option="DB_PASSWORD", default='', cast=str),
-            "HOST": config(option="DB_HOST", default='', cast=str),
-            "PORT": config(option="DB_PORT", default=5432, cast=int),
-        }
+DATABASES = {
+    "default": {
+        "ENGINE": "django.contrib.gis.db.backends.postgis",
+        "NAME": config(option="DB_NAME", cast=str),
+        "USER": config(option="DB_USER", cast=str),
+        "PASSWORD": config(option="DB_PASSWORD", cast=str),
+        "HOST": config(option="DB_HOST", cast=str),
+        "PORT": config(option="DB_PORT", default=5432, cast=int),
     }
-else:
-    DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.sqlite3',
-            'NAME': BASE_DIR / 'db.sqlite3',
-        }
-    }
+}
 
 # Redis
 
 CACHES = {
     "default": {
         "BACKEND": "django_redis.cache.RedisCache",
-        "LOCATION": config(option="REDIS_URL", default='', cast=str),
+        "LOCATION": config(option="REDIS_URL", cast=str),
         "OPTIONS": {
             "CLIENT_CLASS": "django_redis.client.DefaultClient",
             "KEY_PREFIX": "ipak"

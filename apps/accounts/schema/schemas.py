@@ -16,6 +16,7 @@ from ..serializers import (
     AccountForgotPasswordVerifySerializer,
     AccountLoginSerializer,
     AccountLogoutSerializer,
+    AccountMeSerializer,
     AccountResetPasswordSerializer,
     AccountSerializer,
     AccountTokenRefreshSerializer,
@@ -95,7 +96,7 @@ account_logout_schema = extend_schema_view(
 account_me_schema = extend_schema_view(
     get=extend_schema(
         responses={
-            HTTP_200_OK: AccountSerializer,
+            HTTP_200_OK: AccountMeSerializer,
             HTTP_401_UNAUTHORIZED: OpenApiResponse(
                 response=StandardizedErrorResponseSerializer,
                 description="Not authenticated",
@@ -115,7 +116,7 @@ account_me_schema = extend_schema_view(
 # )
 
 account_change_password_schema = extend_schema_view(
-    post=extend_schema(
+    put=extend_schema(
         request=AccountChangePasswordSerializer,
         responses={
             HTTP_200_OK: AccountChangePasswordSerializer,

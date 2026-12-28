@@ -1,6 +1,7 @@
 import time
 import uuid
 
+from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser
 from django.http import HttpRequest
 from django_redis import get_redis_connection
@@ -9,7 +10,9 @@ from redis.client import Pipeline, Redis
 from rest_framework.exceptions import ValidationError
 from rest_framework_simplejwt.tokens import RefreshToken
 
-SESSION_TTL = 60 * 60 * 24 * 7
+SESSION_TTL: int = int(
+    settings.SIMPLE_JWT["REFRESH_TOKEN_LIFETIME"].total_seconds()
+)
 
 
 class AuthService:
@@ -35,6 +38,7 @@ class AuthService:
 
         user_sessions_key: str = f"user_sessions:{user.pk}"
         pipe.sadd(user_sessions_key, sid)
+        pipe.expire(user_sessions_key, time=SESSION_TTL)
 
         pipe.execute()
 

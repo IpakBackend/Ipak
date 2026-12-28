@@ -15,5 +15,6 @@ drf-spectacular
 drf-standardized-errors
 psycopg[binary]
 python-decouple
+PyYAML
 redis
 whitenoise

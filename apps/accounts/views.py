@@ -2,7 +2,7 @@ from accounts.models import Account
 from django.contrib.auth import authenticate
 from django.core import signing
 from django.core.signing import BadSignature, SignatureExpired
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import NotFound, Throttled, ValidationError
 from rest_framework.generics import RetrieveAPIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
@@ -12,6 +12,7 @@ from rest_framework.views import APIView, Response
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from .schema.schemas import (  # account_token_refresh_schema,
+    account_change_password_schema,
     account_forgot_password_schema,
     account_forgot_password_verify_schema,
     account_login_schema,
@@ -27,6 +28,7 @@ from .serializers import (
     AccountForgotPasswordVerifySerializer,
     AccountLoginSerializer,
     AccountLogoutSerializer,
+    AccountMeSerializer,
     AccountResetPasswordSerializer,
     AccountSerializer,
     AccountTokenRefreshSerializer,
@@ -43,7 +45,10 @@ class AccountSignupView(APIView):
     serializer_class = AccountSerializer
 
     def post(self, request: Request) -> Response:
-        serializer = self.serializer_class(data=request.data)
+        serializer = self.serializer_class(
+            data=request.data,
+            context={"request": request}
+        )
         serializer.is_valid(raise_exception=True)
 
         account: Account = serializer.save()  # type:ignore
@@ -126,7 +131,10 @@ class AccountLoginView(APIView):
     serializer_class = AccountLoginSerializer
 
     def post(self, request: Request) -> Response:
-        serializer = self.serializer_class(data=request.data)
+        serializer = self.serializer_class(
+            data=request.data,
+            context={"request": request}
+        )
         serializer.is_valid(raise_exception=True)
 
         account: Account = serializer.validated_data["user"]  # type:ignore
@@ -174,15 +182,14 @@ class AccountTokenRefreshView(TokenRefreshView):
 @account_me_schema
 class AccountMeView(RetrieveAPIView):
     permission_classes = IsAuthenticated,
+    serializer_class = AccountMeSerializer
     queryset = Account.objects.filter(is_active=True)
 
     def get_object(self) -> Account:  # type:ignore
         return self.request.user  # type:ignore
 
-    def get_serializer_class(self):  # type:ignore
-        return AccountSerializer
 
-
+@account_change_password_schema
 class AccountChangePasswordView(APIView):
     permission_classes = IsAuthenticated,
     serializer_class = AccountChangePasswordSerializer
@@ -237,28 +244,19 @@ class AccountForgotPasswordView(APIView):
         account: Account | None = Account.objects.filter(
             email=email, is_active=True
         ).first()
-        if not account:
-            raise NotFound(
-                detail={"email": ["Account with such email does not exist"]},
-                code="not_found"
-            )
+        if account:
+            try:
+                otp_code: str = OTPService.generate_otp(email=email)
+                OTPService.send_otp_code(email=email, otp_code=otp_code)
+            except Throttled:
+                pass
+            except Exception:
+                OTPService.delete_otp(email=email)
 
-        otp_code: str = OTPService.generate_otp(email=email)
-
-        try:
-            OTPService.send_otp_code(email=email, otp_code=otp_code)
-
-            return Response(
-                data={"email": email},
-                status=HTTP_200_OK
-            )
-        except Exception:
-            OTPService.delete_otp(email=email)
-
-            raise ValidationError(
-                detail={"email": ["Failed to send email"]},
-                code="invalid"
-            )
+        return Response(
+            data={"email": email},
+            status=HTTP_200_OK
+        )
 
 
 @account_forgot_password_verify_schema
@@ -275,13 +273,15 @@ class AccountForgotPasswordVerifyView(APIView):
         account: Account | None = Account.objects.filter(
             email=email, is_active=True
         ).first()
-        if not account:
-            raise NotFound(
-                detail={"email": ["Account with such email does not exist"]},
-                code="not_found"
-            )
 
         OTPService.check_otp(email=email, otp_code=otp_code)
+
+        if not account:
+            raise ValidationError(
+                detail={"otp_code": ["Invalid OTP code"]},
+                code="invalid",
+            )
+
         OTPService.delete_otp(email=email)
 
         return Response(
@@ -302,7 +302,7 @@ class AccountResetPasswordView(APIView):
         serializer.is_valid(raise_exception=True)
 
         token: str = serializer.validated_data["token"]  # type:ignore
-        email: bytes | None = OTPService.get_email_by_reset_token(token=token)
+        email: bytes | None = OTPService.consume_reset_token(token=token)
 
         if not email:
             raise ValidationError(
