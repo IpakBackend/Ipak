@@ -1,26 +1,60 @@
 # Python
-*.pyc
 __pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
 
 # Django
-*.sqlite3
-/db.sqlite3
-/media/
 *.log
+local_settings.py
+db.sqlite3
+db.sqlite3-journal
+media/
 staticfiles/
 
-# Environment
+# Environment variables and secrets
 .env
-venv/
-ENV/
-*.egg-info/
+.env.*
+!.env.example
 
 # IDEs
-.vscode/AC
+.vscode/
 .idea/
+*.iml
+*.iws
 
-# OS
+# Operating systems
 .DS_Store
-.vercel
-.env*
-lib/
+Thumbs.db
+Desktop.ini
+
+# Testing and coverage
+.coverage
+htmlcov/
+.pytest_cache/
+.tox/
+.nox/
+
+# Type checking and linting
+.mypy_cache/
+.ruff_cache/
+
+# Build and distribution
+build/
+dist/
+*.egg-info/
+
+# Deployment
+.vercel/
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
