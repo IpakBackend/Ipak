@@ -10,7 +10,10 @@ from .models import Product, Shop
 
 
 class ProximityFilterSet(FilterSet):
-    proximity = CharFilter(method="filter_proximity")
+    proximity = CharFilter(
+        method="filter_proximity",
+        label="Proximity (latitude,longitude,radius)",
+    )
 
     location_field: str
 
