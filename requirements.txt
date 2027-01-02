@@ -1,6 +1,7 @@
 cloudinary
 django
 django-admin-interface
+django-cleanup
 django-cloudinary-storage
 django-colorfield
 django-countries
